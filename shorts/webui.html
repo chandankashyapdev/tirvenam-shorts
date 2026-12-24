@@ -1,0 +1,140 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>TirvenamGaming Shorts</title>
+<style>
+:root{color-scheme:light dark;--bg:light-dark(#eef0f6,#14131f);--panel:light-dark(#fff,#201e30);--ink:light-dark(#191728,#eeecf8);--line:light-dark(#d5d5e3,#36334d);--accent:#6d4aff}
+*{box-sizing:border-box}
+body{margin:0 auto;max-width:1150px;padding:20px;background:var(--bg);color:var(--ink);font:15px/1.5 system-ui,sans-serif}
+h1{font:900 30px "Arial Black",system-ui;margin:0 0 16px}h2{font-size:18px;margin:28px 0 10px}
+section.box{background:var(--panel);border-radius:10px;padding:14px}
+button,input,textarea,select{font:inherit;color:inherit;background:var(--panel);border:1px solid var(--line);border-radius:6px;padding:6px 12px}
+button{cursor:pointer}button.main{background:var(--accent);border-color:var(--accent);color:#fff}
+textarea,input.wide{width:100%}
+.row{display:flex;flex-wrap:wrap;gap:8px;align-items:center;margin:8px 0}
+pre{white-space:pre-wrap;overflow:auto;max-height:260px;background:#0d0c16;color:#d8d5ee;padding:12px;border-radius:8px}
+#clips{display:grid;grid-template-columns:repeat(auto-fill,minmax(230px,1fr));gap:16px}
+article{background:var(--panel);border-radius:14px;overflow:hidden;padding-bottom:8px}
+article video{width:100%;aspect-ratio:9/16;background:#000;display:block}
+article>div{padding:0 10px}
+#msg{color:#e5484d;min-height:1.5em}
+</style>
+
+<h1>TirvenamGaming Shorts</h1>
+<div id="msg" role="alert"></div>
+
+<section class="box">
+  <textarea id="src" rows="2" placeholder="YouTube URL or video file path, one per line"></textarea>
+  <div class="row">
+    <button class="main" onclick="processSources()">Make clips</button>
+    <label><input type="checkbox" id="noai"> Quick test (no AI)</label>
+    <label>or upload a video: <input type="file" id="file" accept="video/*,.mkv,.flv,.avi"></label>
+  </div>
+  <div id="inbox"></div>
+  <div class="row">
+    <button onclick="run('watch')">Start watching</button>
+    <button onclick="run('once')">Run queue once</button>
+    <button onclick="run('upload')">Upload approved</button>
+    <button onclick="run('learn')">Learn from reviews</button>
+    <button onclick="run('doctor')">Check setup</button>
+    <button onclick="run('auth')">Sign in to YouTube</button>
+    <button onclick="api('/api/stop',{})">Stop task</button>
+  </div>
+  <details><summary>URL queue (used by watch)</summary>
+    <textarea id="queue" rows="4"></textarea>
+    <button onclick="saveQueue()">Save queue</button>
+  </details>
+</section>
+
+<h2 id="job">No task running</h2>
+<pre id="log"></pre>
+<div id="errors"></div>
+
+<div class="row"><h2>Clips</h2>
+  <select id="filter" onchange="refresh()">
+    <option value="review">To review</option><option value="approved">Approved</option>
+    <option value="scheduled">Scheduled</option><option value="rejected">Rejected</option>
+    <option value="failed,check_studio,uploading">Problems</option><option value="">All</option>
+  </select>
+</div>
+<div id="clips"></div>
+
+<script>
+const $ = id => document.getElementById(id);
+let last = '', queueLoaded = false;
+
+async function api(url, body) {
+  const raw = body instanceof Blob;
+  try {
+    const r = await fetch(url, {method: 'POST', headers: {'X-Shorts': '1'}, body: raw ? body : JSON.stringify(body)});
+    const d = await r.json();
+    $('msg').textContent = d.error || '';
+    refresh();
+    return r.ok;
+  } catch { $('msg').textContent = 'Server is not running. Start: python -m shorts.webui'; }
+}
+const run = (cmd, sources) => api('/api/run', {cmd, sources, noai: $('noai').checked});
+const processSources = () => run('process', $('src').value.split('\n').map(s => s.trim().replace(/^["']|["']$/g, '')).filter(Boolean));
+const saveQueue = () => api('/api/queue', {text: $('queue').value});
+
+$('file').onchange = async e => {
+  const f = e.target.files[0];
+  if (!f) return;
+  $('msg').textContent = 'Uploading…';
+  await api('/api/upload?name=' + encodeURIComponent(f.name), f);
+  e.target.value = '';
+};
+
+function el(tag, text, click) {
+  const n = document.createElement(tag);
+  if (text) n.textContent = text;
+  if (click) n.onclick = click;
+  return n;
+}
+
+function card(c) {
+  const a = el('article'), v = el('video'), d = el('div');
+  v.src = '/video/' + c.id; v.controls = true; v.preload = 'metadata';
+  const editable = ['review', 'approved', 'rejected', 'failed'].includes(c.status);
+  const act = (action, extra) => api('/api/clip', {id: c.id, action, ...extra});
+  const title = el('input'); title.className = 'wide'; title.value = c.title; title.disabled = !editable;
+  title.setAttribute('aria-label', 'Title');
+  title.onchange = () => act('title', {title: title.value});
+  const buttons = el('div'); buttons.className = 'row';
+  if (editable) buttons.append(el('button', 'Approve', () => act('approve')), el('button', 'Reject', () => act('reject')));
+  if (['failed', 'check_studio'].includes(c.status))
+    buttons.append(el('button', 'Retry', () => {
+      if (c.status === 'failed' || confirm('Checked YouTube Studio? Retry can create a duplicate.')) act('retry');
+    }));
+  d.append(el('p', `#${c.id}, ${c.status}, ${c.category}, score ${c.score.toFixed(2)}, ${Math.round(c.secs)}s`), title, el('p', c.reason), buttons);
+  if (c.publish_at) d.append(el('p', 'Publishes ' + new Date(c.publish_at).toLocaleString()));
+  if (c.youtube_id) { const l = el('a', 'Open on YouTube'); l.href = 'https://youtu.be/' + c.youtube_id; l.target = '_blank'; d.append(l); }
+  a.append(v, d);
+  return a;
+}
+
+async function refresh() {
+  let s;
+  try { s = await (await fetch('/api/state')).json(); } catch { return; }
+  $('job').textContent = s.running ? `Running: ${s.job}` : s.job ? `Finished: ${s.job}` : 'No task running';
+  if ($('log').textContent !== s.log) { $('log').textContent = s.log; $('log').scrollTop = 1e9; }
+  if (!queueLoaded) { $('queue').value = s.queue; queueLoaded = true; }
+  $('errors').replaceChildren(...s.errors.map(t => el('div', 'Recent error: ' + t)));
+  $('inbox').replaceChildren(...s.inbox.map(p => {
+    const row = el('div'); row.className = 'row';
+    row.append(el('span', p.split(/[\\/]/).pop()), el('button', 'Make clips', () => run('process', [p])));
+    return row;
+  }));
+  // rebuild cards only on change, so playing videos are not reset
+  const want = $('filter').value;
+  const clips = s.clips.filter(c => !want || want.split(',').includes(c.status));
+  const key = JSON.stringify(clips);
+  if (key !== last && !($('clips').contains(document.activeElement) && document.activeElement.tagName === 'INPUT')) {
+    last = key;
+    $('clips').replaceChildren(...(clips.length ? clips.map(card) : [el('p', 'No clips here.')]));
+  }
+}
+refresh();
+setInterval(refresh, 2000);
+</script>

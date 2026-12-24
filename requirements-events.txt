@@ -1,0 +1,3 @@
+# Optional laughter / shout / explosion detector. Install the CUDA build of torch first (pytorch.org).
+torch
+transformers

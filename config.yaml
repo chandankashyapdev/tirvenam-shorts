@@ -1,0 +1,25 @@
+channel:
+  name: TirvenamGaming
+  game: ""            # e.g. "Valorant" - helps the AI a lot; also names the templates subfolder
+  language: ""        # "" = auto, "en", "hi" ...
+  made_for_kids: false
+
+clips: {per_video: 5, min_len: 20, max_len: 60, lead: 20, tail: 12, min_gap: 45}
+
+whisper: {model: small, device: auto}      # 8 GB+ VRAM: large-v3-turbo
+ollama: {model: "qwen3.5:4b"}              # 12 GB+ VRAM: qwen3.5:9b
+
+detect:
+  audio_events: false   # true after: pip install -r requirements-events.txt
+
+render:
+  layout: fit_blur      # fit_blur | smart_crop | split (facecam on top)
+  facecam: [0.72, 0.02, 0.26, 0.28]        # x, y, width, height as fractions of the frame
+  font: Arial Black     # Hindi captions: "Kohinoor Devanagari" (Mac), Nirmala UI (Windows)
+
+publish:
+  review_required: true # set false for fully automatic publishing
+  timezone: Asia/Kolkata
+  per_day: 2
+  slots: ["13:00", "19:00", "21:30"]
+  days_ahead: 3

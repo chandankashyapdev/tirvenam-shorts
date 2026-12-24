@@ -1,0 +1,9 @@
+numpy
+opencv-python-headless
+PyYAML
+requests
+tzdata
+faster-whisper
+yt-dlp[default]
+google-api-python-client
+google-auth-oauthlib

@@ -10,7 +10,7 @@ SR = 16000
 HYPE = {"oh", "no", "yes", "wow", "omg", "what", "lets", "go", "insane", "clutch", "nice", "dead",
         "kill", "boss", "run", "bro", "wait", "crazy", "noooo", "yess", "arey", "bhai", "gaya"}
 EVENT_LABELS = ("laughter", "shout", "yell", "screaming", "cheering", "explosion", "gunshot",
-                "machine gun", "smash", "whoop")
+                "gunfire", "machine gun", "artillery", "fusillade", "bang", "boom", "smash", "whoop")
 
 
 def bins_for(duration):

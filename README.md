@@ -43,6 +43,16 @@ process, watch, review, approve ID, reject ID, upload, retry ID, status, learn, 
 - Manual marks: `match.mkv.markers.txt` next to the video, one time per line (e.g. 12:41).
 - After 40+ reviews: `python -m shorts learn`.
 
+
+## More clips from long videos
+- `clips.per_video`: how many clips to keep per video (default 12).
+- `clips.candidates`: how many moments the AI judges per video (default 60). Higher finds more, but takes longer.
+- `detect.min_vlm_score`: lower (e.g. 2) keeps more clips; higher is stricter.
+- `detect.audio_events: true` listens for gunfire, explosions and shouts. Install once: `pip install -r requirements-events.txt`.
+- Each run logs why candidates were dropped, e.g. `kept 9 of 60 candidates; dropped: {'menu': 20, 'low_score': 25, 'repeat': 6}`.
+  Use that line to tune the settings above.
+- For the biggest gain, add kill-banner crops to `assets/templates/<game>/`.
+
 ## Tests
     python -m unittest tests.test_core
 

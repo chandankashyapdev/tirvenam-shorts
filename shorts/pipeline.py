@@ -20,7 +20,7 @@ def register(db, source, cfg):
     return row
 
 
-def analyse(cfg, path, info, use_ai):
+def analyse(cfg, db, path, info, use_ai):
     n = signals.bins_for(info["duration"])
     pcm = signals.audio_pcm(path) if info["has_audio"] else np.zeros(0, np.float32)
     sig = {}
@@ -34,11 +34,20 @@ def analyse(cfg, path, info, use_ai):
     sig["speech"] = signals.speech_signal(segments, n)
     sig["marker"] = signals.marker_signal(path, n)
     if cfg["detect"]["audio_events"] and len(pcm):
-        sig["events"] = signals.event_signal(pcm, n)
+        try:
+            sig["events"] = signals.event_signal(pcm, n)
+        except ImportError as exc:
+            db.log("warn", "events", "-", f"audio events off, install requirements-events.txt ({exc})")
     return sig, segments, centre
 
 
-def is_repeat(db, video_id, cand, hashes):
+def is_repeat(db, video_id, cand, hashes, kept=()):
+    """True if the candidate overlaps or repeats a clip already made or already kept in this run."""
+    for other in kept:
+        if detect.overlaps(cand["start"], cand["end"], other["start"], other["end"]):
+            return True
+        if detect.same_moment(hashes, other["hashes"]):
+            return True
     for row in db.q("SELECT * FROM clips WHERE status!='failed'"):
         if row["video_id"] == video_id:
             if detect.overlaps(cand["start"], cand["end"], row["start"], row["end"]):
@@ -49,16 +58,23 @@ def is_repeat(db, video_id, cand, hashes):
 
 
 def select(cfg, db, video_id, path, cands, segments, use_ai, weights_sum=None):
-    """Judge candidates with the vision model, then keep the best that are not repeats."""
+    """Judge the whole candidate pool, then keep the best ones that are not repeats.
+
+    Stops only when `per_video` clips are kept, so a rejected candidate is replaced by the next
+    one instead of leaving the video short. The log says why each rejected candidate was dropped.
+    """
     have_llm = use_ai and llm.available(cfg["ollama"])
     if use_ai and not have_llm:
         db.log("warn", "judge", video_id, "Ollama model not available: signal-only ranking, review required")
+    min_score = cfg["detect"]["min_vlm_score"]
+    stats = {"judge_error": 0, "menu": 0, "low_score": 0, "repeat": 0}
     for c in cands:
         c["verdict"] = None
         if have_llm:
             try:
                 c["verdict"] = llm.judge(cfg["ollama"], path, c, segments, cfg["channel"]["game"])
             except Exception as exc:
+                stats["judge_error"] += 1
                 db.log("warn", "judge", video_id, exc)
         v = c["verdict"]
         c["score"] = 0.5 * c["signal"] + 0.5 * v["score"] / 10 if v else c["signal"] * 0.5
@@ -66,14 +82,23 @@ def select(cfg, db, video_id, path, cands, segments, use_ai, weights_sum=None):
     for c in sorted(cands, key=lambda c: c["score"], reverse=True):
         v = c["verdict"]
         forced = c["features"].get("marker", 0) > 0
-        if v and not forced and (v["category"] == "menu" or v["score"] < cfg["detect"]["min_vlm_score"]):
-            continue
+        if v and not forced:
+            if v["category"] == "menu":
+                stats["menu"] += 1
+                continue
+            if v["score"] < min_score:
+                stats["low_score"] += 1
+                continue
         c["hashes"] = detect.moment_hashes(path, c["peak"])
-        if is_repeat(db, video_id, c, c["hashes"]):
+        if is_repeat(db, video_id, c, c["hashes"], keep):
+            stats["repeat"] += 1
             continue
         keep.append(c)
         if len(keep) >= cfg["clips"]["per_video"]:
             break
+    db.log("info", "judge", video_id,
+           f"kept {len(keep)} of {len(cands)} candidates (per_video={cfg['clips']['per_video']}); "
+           f"dropped: {stats}")
     return keep, have_llm
 
 
@@ -94,10 +119,10 @@ def process(cfg, db, source, use_ai=True):
             return []
         info = media.probe(path)
         db.update("videos", vid, fingerprint=fp, path=str(path), duration=info["duration"])
-        sig, segments, centre = analyse(cfg, path, info, use_ai)
+        sig, segments, centre = analyse(cfg, db, path, info, use_ai)
         ccfg = cfg["clips"]
         cands = detect.candidates(sig, cfg["detect"]["weights"], info["duration"], segments, ccfg,
-                                  ccfg["per_video"] * ccfg["candidates_per_clip"])
+                                  ccfg["candidates"])
         keep, have_llm = select(cfg, db, vid, path, cands, segments, use_ai)
         made = [make_clip(cfg, db, vid, path, c, segments, centre, have_llm) for c in keep]
         if have_llm:
@@ -121,12 +146,12 @@ def make_clip(cfg, db, vid, path, c, segments, centre, have_llm):
     if have_llm:
         try:
             meta = llm.metadata(cfg["ollama"], channel, game, verdict,
-                                llm.spoken(segments, c["start"], c["end"]))
+                                llm.spoken(segments, c["start"], c["end"]), cfg["channel"]["footer"])
         except Exception as exc:
             db.log("warn", "metadata", vid, exc)
     meta = meta or llm.clean_meta({"title": f"{game or 'Gameplay'} highlight | {channel}",
                                    "hook": "Watch this", "description": f"Gameplay from {channel}."},
-                                  channel, game, verdict["category"])
+                                  channel, game, verdict["category"], cfg["channel"]["footer"])
     out = cfg["paths"]["data"] / "clips" / f"v{vid}_{int(c['start'])}-{int(c['end'])}.mp4"
     try:
         render.render(cfg["render"], path, c, segments, meta["hook"], channel, centre, out)

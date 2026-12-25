@@ -57,6 +57,50 @@ class Units(unittest.TestCase):
         self.assertNotIn("{\\pos", captions.build(seg, 0, 10, "", "", "Arial"))
 
 
+class Selection(unittest.TestCase):
+    """select() must keep judging until per_video clips survive, not stop at a fixed pool."""
+
+    def setUp(self):
+        self.tmp = tempfile.TemporaryDirectory()
+        self.cfg = config.load(Path(self.tmp.name) / "none.yaml")
+        self.cfg["clips"]["per_video"] = 3
+        self.db = DB(Path(self.tmp.name) / "s.db")
+        self.vid = self.db.insert("videos", source="x", source_key="x", status="working")
+
+    def tearDown(self):
+        self.db.con.close()
+        self.tmp.cleanup()
+
+    def cand(self, start, score, category="kill"):
+        return {"start": start, "end": start + 30, "peak": start + 10, "signal": 1.0, "features": {},
+                "verdict": {"score": score, "category": category, "what_happens": "x"}}
+
+    def judge_by_start(self, verdicts):
+        # select() clears c["verdict"] before judging, so look the verdict up by start time instead
+        return lambda cfg, path, c, segments, game: verdicts[c["start"]]
+
+    def test_rejected_candidates_are_replaced(self):
+        cands = [self.cand(i * 100, 9 if i >= 6 else 1) for i in range(10)]  # first 6 score low
+        verdicts = {c["start"]: c["verdict"] for c in cands}
+        with mock.patch.object(pipeline.llm, "available", return_value=True), \
+             mock.patch.object(pipeline.llm, "judge", side_effect=self.judge_by_start(verdicts)), \
+             mock.patch.object(pipeline.detect, "moment_hashes", return_value=[]):
+            keep, _ = pipeline.select(self.cfg, self.db, self.vid, "x.mp4",
+                                      [dict(c) for c in cands], [], True)
+        self.assertEqual(len(keep), 3)
+        self.assertTrue(all(k["verdict"]["score"] >= 3 for k in keep))
+
+    def test_repeat_inside_same_batch_is_dropped(self):
+        a = self.cand(100, 9)
+        b = self.cand(110, 8)  # overlaps a
+        verdicts = {a["start"]: a["verdict"], b["start"]: b["verdict"]}
+        with mock.patch.object(pipeline.llm, "available", return_value=True), \
+             mock.patch.object(pipeline.llm, "judge", side_effect=self.judge_by_start(verdicts)), \
+             mock.patch.object(pipeline.detect, "moment_hashes", return_value=[]):
+            keep, _ = pipeline.select(self.cfg, self.db, self.vid, "x.mp4", [a, b], [], True)
+        self.assertEqual(len(keep), 1)
+
+
 @unittest.skipUnless(shutil.which("ffmpeg"), "ffmpeg not installed")
 class EndToEnd(unittest.TestCase):
     """Real FFmpeg; Whisper, Ollama and YouTube are replaced by stubs."""

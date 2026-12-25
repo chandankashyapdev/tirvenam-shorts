@@ -7,18 +7,18 @@ DEFAULTS = {
     "paths": {"data": "data", "inbox": "inbox", "url_queue": "queue/urls.txt",
               "templates": "assets/templates", "secrets": "secrets"},
     "channel": {"name": "TirvenamGaming", "game": "", "language": "",
-                "made_for_kids": False},
+                "made_for_kids": False, "footer": ""},
     "clips": {"per_video": 5, "min_len": 20, "max_len": 60, "lead": 20, "tail": 12,
-              "min_gap": 45, "candidates_per_clip": 3},
+              "min_gap": 30, "candidates": 60},
     "detect": {"weights": {"loud": 0.8, "onset": 0.5, "motion": 0.6, "flash": 0.4,
                            "speech": 1.0, "events": 1.2, "template": 2.5, "marker": 4.0},
                "audio_events": False, "template_threshold": 0.80,
-               "min_vlm_score": 4},
+               "min_vlm_score": 3},
     "whisper": {"model": "small", "device": "auto"},
     "ollama": {"url": "http://127.0.0.1:11434", "model": "qwen3.5:4b", "timeout": 600},
     "render": {"layout": "fit_blur", "foreground_aspect": 1.3333, "facecam": [0.72, 0.02, 0.26, 0.28],
                "font": "Arial Black", "encoder": "auto", "sfx": True, "zoom": True,
-               "watermark": True},
+               "watermark": True, "outro": {"image": "", "seconds": 4}},
     "publish": {"review_required": True, "timezone": "Asia/Kolkata", "per_day": 2,
                 "slots": ["13:00", "19:00", "21:30"], "days_ahead": 3, "category_id": "20",
                 "notify_subscribers": True},
@@ -42,6 +42,9 @@ def load(path=None):
     base = path.parent.resolve() if path.exists() else ROOT
     for key, value in cfg["paths"].items():
         cfg["paths"][key] = (base / value).resolve()
+    outro = cfg["render"]["outro"]
+    if outro.get("image"):
+        outro["image"] = str((base / outro["image"]).resolve())
     c = cfg["clips"]
     if not 5 <= c["min_len"] <= c["max_len"] <= 180:
         raise ValueError("clips.min_len / max_len must satisfy 5 <= min <= max <= 180")

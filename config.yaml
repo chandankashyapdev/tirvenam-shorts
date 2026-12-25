@@ -3,23 +3,27 @@ channel:
   game: ""            # e.g. "Valorant" - helps the AI a lot; also names the templates subfolder
   language: ""        # "" = auto, "en", "hi" ...
   made_for_kids: false
+  footer: "Follow @TirvenamGaming for daily gaming content. Subscribe for epic gameplays and shorts!"
 
-clips: {per_video: 5, min_len: 20, max_len: 60, lead: 20, tail: 12, min_gap: 45}
+# per_video: clips to keep per video. candidates: how many spots the AI judges (more = slower, more finds).
+clips: {per_video: 12, min_len: 20, max_len: 60, lead: 20, tail: 12, min_gap: 30, candidates: 60}
 
 whisper: {model: small, device: auto}      # 8 GB+ VRAM: large-v3-turbo
 ollama: {model: "qwen3.5:4b"}              # 12 GB+ VRAM: qwen3.5:9b
 
 detect:
-  audio_events: false   # true after: pip install -r requirements-events.txt
+  audio_events: true    # gunfire, explosions, shouts. Needs: pip install -r requirements-events.txt
+  min_vlm_score: 3      # 0-10 from the AI judge; lower = more clips, higher = stricter
 
 render:
   layout: fit_blur      # fit_blur | smart_crop | split (facecam on top)
   facecam: [0.72, 0.02, 0.26, 0.28]        # x, y, width, height as fractions of the frame
-  font: Arial Black     # Hindi captions: "Kohinoor Devanagari" (Mac), Nirmala UI (Windows)
+  font: Arial Black
+  outro: {image: "assets/outro.png", seconds: 4}   # end card, last 4 seconds; set image: "" to turn off     # Hindi captions: "Kohinoor Devanagari" (Mac), Nirmala UI (Windows)
 
 publish:
   review_required: true # set false for fully automatic publishing
   timezone: Asia/Kolkata
   per_day: 2
   slots: ["13:00", "19:00", "21:30"]
-  days_ahead: 3
+  days_ahead: 6

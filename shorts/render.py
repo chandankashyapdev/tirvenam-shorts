@@ -101,6 +101,13 @@ def layout_filter(cfg, info, keys):
             "[bg][fg]overlay=(W-w)/2:(H-h)/2[base]")
 
 
+def outro_active(cfg, dur):
+    """The end card is used only if an image exists and it fits inside the clip."""
+    img = cfg.get("outro", {}).get("image")
+    secs = min(float(cfg.get("outro", {}).get("seconds", 0)), dur * 0.4)
+    return bool(img) and Path(img).is_file() and secs > 0.5
+
+
 def render(cfg, src, clip, segments, hook, watermark, centre, out):
     info = media.probe(src)
     dur = clip["end"] - clip["start"]
@@ -120,8 +127,10 @@ def render(cfg, src, clip, segments, hook, watermark, centre, out):
             p = int(peak * FPS)
             video += (f",zoompan=z='1+0.10*max(0,1-abs(on-{p})/{int(0.8 * FPS)})':"
                       f"x='iw/2-iw/zoom/2':y='ih/2-ih/zoom/2':d=1:s=1080x1920:fps={FPS}")
+        use_outro = outro_active(cfg, dur)
+        final_label = "[vm]" if use_outro else "[v]"
         video += (f",setsar=1,ass=c.ass,fade=t=in:st=0:d=0.15,fade=t=out:st={dur - 0.3:.2f}:d=0.3,"
-                  "format=yuv420p[v]")
+                  f"format=yuv420p{final_label}")
         inputs = 1
         audio = []
         if info["has_audio"]:
@@ -138,6 +147,12 @@ def render(cfg, src, clip, segments, hook, watermark, centre, out):
                              f"adelay={ms}|{ms}[s{inputs}]")
                 mix.append(f"[s{inputs}]")
                 inputs += 1
+        if use_outro:
+            outro_secs = min(float(cfg["outro"]["seconds"]), dur * 0.4)
+            cmd += ["-loop", "1", "-framerate", str(FPS), "-t", f"{dur:.3f}", "-i", str(cfg["outro"]["image"])]
+            video += (f";[{inputs}:v]scale=1080:1920:force_original_aspect_ratio=increase,crop=1080:1920,"
+                      f"setsar=1,format=yuv420p[o];"
+                      f"[vm][o]overlay=0:0:enable='gte(t,{dur - outro_secs:.3f})',format=yuv420p[v]")
         audio.append(f"{''.join(mix)}amix=inputs={len(mix)}:duration=first:normalize=0,"
                      f"loudnorm=I=-14:TP=-1.5:LRA=11,aresample=48000,afade=t=out:st={dur - 0.3:.2f}:d=0.3[a]")
         partial = out.with_suffix(".part.mp4")

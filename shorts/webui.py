@@ -13,7 +13,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, urlparse
 
-from . import config, pipeline
+from . import config, media, pipeline
 from .db import DB
 
 PORT = 8765
@@ -118,13 +118,28 @@ class Handler(BaseHTTPRequestHandler):
         try:
             if path == "/api/state":
                 return self.reply(state(self.cfg, db))
-            m = re.fullmatch(r"/video/(\d+)", path)
-            row = m and db.one("SELECT path FROM clips WHERE id=?", (int(m[1]),))
+            m = re.fullmatch(r"/(video|thumb)/(\d+)", path)
+            row = m and db.one("SELECT path FROM clips WHERE id=?", (int(m[2]),))
         finally:
             db.con.close()
         if not row or not Path(row["path"]).is_file():
             return self.reply({"error": "not found"}, 404)
-        self.video(Path(row["path"]))
+        clip = Path(row["path"])
+        if m[1] == "thumb":
+            return self.thumb(clip)
+        self.video(clip)
+
+    def thumb(self, clip):
+        """Poster image for the review card. The first frame of a clip is black (fade-in),
+        so take a frame a moment in and cache it next to the clip."""
+        jpg = clip.with_suffix(".jpg")
+        if not jpg.is_file():
+            try:
+                t = min(1.5, media.probe(clip)["duration"] / 3)
+                jpg.write_bytes(media.frame_jpeg(clip, t, width=360))
+            except (RuntimeError, OSError, KeyError, ValueError):
+                return self.reply({"error": "no thumbnail"}, 404)
+        return self.reply(jpg.read_bytes(), kind="image/jpeg")
 
     def video(self, path):
         size = path.stat().st_size

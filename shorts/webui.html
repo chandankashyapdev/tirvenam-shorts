@@ -95,7 +95,7 @@ function el(tag, text, click) {
 
 function card(c) {
   const a = el('article'), v = el('video'), d = el('div');
-  v.src = '/video/' + c.id; v.controls = true; v.preload = 'metadata';
+  v.src = '/video/' + c.id; v.poster = '/thumb/' + c.id; v.controls = true; v.preload = 'metadata';
   const editable = ['review', 'approved', 'rejected', 'failed'].includes(c.status);
   const act = (action, extra) => api('/api/clip', {id: c.id, action, ...extra});
   const title = el('input'); title.className = 'wide'; title.value = c.title; title.disabled = !editable;
